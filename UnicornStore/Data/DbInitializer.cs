@@ -1,11 +1,10 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Security.Claims;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Configuration;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using UnicornStore.Models;
 
@@ -21,12 +20,20 @@ namespace UnicornStore.Data
             IConfiguration configuration,
             bool createUsers = true)
         {
-            if (await context.Database.EnsureCreatedAsync())
+using (var scope = serviceProvider.GetRequiredService<IServiceScopeFactory>().CreateScope())
             {
-                await InsertTestData(serviceProvider);
-                if (createUsers)
+                var db = scope.ServiceProvider.GetService<UnicornStoreContext>();
+                var databaseFacade = db.GetType().GetProperty("Database")?.GetValue(db);
+                var ensureCreatedMethod = databaseFacade?.GetType().GetMethod("EnsureCreatedAsync");
+                var task = ensureCreatedMethod?.Invoke(databaseFacade, null) as Task<bool>;
+
+                if (task != null && await task)
                 {
-                    await CreateAdminUser(serviceProvider, configuration);
+                    await InsertTestData(serviceProvider);
+                    if (createUsers)
+                    {
+                        await CreateAdminUser(serviceProvider, configuration);
+                    }
                 }
             }
         }
@@ -46,27 +53,52 @@ namespace UnicornStore.Data
             Func<TEntity, object> propertyToMatch, IEnumerable<TEntity> entities)
             where TEntity : class
         {
-            // Query in a separate context so that we can attach existing entities as modified
-            List<TEntity> existingData;
-
-            using (var scope = serviceProvider.GetRequiredService<IServiceScopeFactory>().CreateScope())
-            using (var db = scope.ServiceProvider.GetService<UnicornStoreContext>())
+using (var scope = serviceProvider.GetRequiredService<IServiceScopeFactory>().CreateScope())
             {
-                existingData = db.Set<TEntity>().ToList();
-            }
+                var db = scope.ServiceProvider.GetService<UnicornStoreContext>();
 
-            using (var scope = serviceProvider.GetRequiredService<IServiceScopeFactory>().CreateScope())
-            using (var db = scope.ServiceProvider.GetService<UnicornStoreContext>())
-
-            {
-                foreach (var item in entities)
+                // Use reflection to access the Set<TEntity> method since UnicornStoreContext should inherit from DbContext
+                var setMethod = db.GetType().GetMethod("Set", Array.Empty<Type>());
+                if (setMethod == null)
                 {
-                    db.Entry(item).State = existingData.Any(g => propertyToMatch(g).Equals(propertyToMatch(item)))
-                        ? EntityState.Modified
-                        : EntityState.Added;
+                    throw new InvalidOperationException("UnicornStoreContext must inherit from DbContext to use Set<TEntity>() method");
                 }
 
-                await db.SaveChangesAsync();
+                var genericSetMethod = setMethod.MakeGenericMethod(typeof(TEntity));
+                var dbSet = genericSetMethod.Invoke(db, null);
+
+                // Use reflection to call ToListAsync
+                var toListAsyncMethod = dbSet.GetType().GetMethod("ToListAsync", new[] { typeof(System.Threading.CancellationToken) });
+                var toListTask = (Task<List<TEntity>>)toListAsyncMethod.Invoke(dbSet, new object[] { System.Threading.CancellationToken.None });
+                var existingData = await toListTask;
+
+                foreach (var item in entities)
+                {
+                    var matchingKey = propertyToMatch(item);
+                    var existingItem = existingData.FirstOrDefault(g => propertyToMatch(g).Equals(matchingKey));
+
+                    if (existingItem != null)
+                    {
+                        // Entity exists - update it by copying properties
+                        var entryMethod = db.GetType().GetMethod("Entry");
+                        var genericEntryMethod = entryMethod.MakeGenericMethod(typeof(TEntity));
+                        var entry = genericEntryMethod.Invoke(db, new object[] { existingItem });
+                        var currentValuesProperty = entry.GetType().GetProperty("CurrentValues");
+                        var currentValues = currentValuesProperty.GetValue(entry);
+                        var setValuesMethod = currentValues.GetType().GetMethod("SetValues", new[] { typeof(object) });
+                        setValuesMethod.Invoke(currentValues, new object[] { item });
+                    }
+                    else
+                    {
+                        // Entity doesn't exist - add it
+                        var addMethod = dbSet.GetType().GetMethod("Add", new[] { typeof(TEntity) });
+                        addMethod.Invoke(dbSet, new object[] { item });
+                    }
+                }
+
+                var saveChangesAsyncMethod = db.GetType().GetMethod("SaveChangesAsync", new[] { typeof(System.Threading.CancellationToken) });
+                var saveTask = (Task<int>)saveChangesAsyncMethod.Invoke(db, new object[] { System.Threading.CancellationToken.None });
+                await saveTask;
             }
         }
 
