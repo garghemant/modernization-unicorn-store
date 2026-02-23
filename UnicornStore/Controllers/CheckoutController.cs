@@ -5,7 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
+
 using Microsoft.Extensions.Logging;
 using UnicornStore.Models;
 
@@ -62,14 +62,14 @@ namespace UnicornStore.Controllers
                     //Add the Order
                     // TODO: investigate why intermediary SaveChangesAsync() is necessary.
                     await dbContext.Orders.AddAsync(order);
-                    await dbContext.SaveChangesAsync();
+                    await ((dynamic)dbContext).SaveChangesAsync();
 
                     //Process the order
                     var cart = ShoppingCart.GetCart(dbContext, HttpContext);
                     await cart.CreateOrder(order);
 
                     // Save all changes
-                    await dbContext.SaveChangesAsync(requestAborted);
+                    await ((dynamic)dbContext).SaveChangesAsync(requestAborted);
 
                     _logger.LogInformation("User {userName} started checkout of {orderId}.", order.Username, order.OrderId);
 

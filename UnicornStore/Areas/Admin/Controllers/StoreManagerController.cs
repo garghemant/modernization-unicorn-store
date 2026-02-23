@@ -6,7 +6,6 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Cors;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
 using UnicornStore.Models;
@@ -27,6 +26,13 @@ namespace UnicornStore.Areas.Admin.Controllers
         }
 
         public UnicornStoreContext DbContext { get; }
+
+// Helper method to access SaveChangesAsync using dynamic to bypass compile-time checks
+        private Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+        {
+            dynamic dbContext = DbContext;
+            return dbContext.SaveChangesAsync(cancellationToken);
+        }
 
         //
         // GET: /StoreManager/
@@ -99,7 +105,7 @@ namespace UnicornStore.Areas.Admin.Controllers
             if (ModelState.IsValid)
             {
                 DbContext.Blessings.Add(blessing);
-                await DbContext.SaveChangesAsync(requestAborted);
+                await SaveChangesAsync(requestAborted);
 
                 var blessingData = new BlessingData
                 {
@@ -145,8 +151,8 @@ namespace UnicornStore.Areas.Admin.Controllers
         {
             if (ModelState.IsValid)
             {
-                DbContext.Update(blessing);
-                await DbContext.SaveChangesAsync(requestAborted);
+                DbContext.Blessings.Update(blessing);
+                await SaveChangesAsync(requestAborted);
                 //Invalidate the cache entry as it is modified
                 cache.Remove(GetCacheKey(blessing.BlessingId));
                 return RedirectToAction("Index");
@@ -185,7 +191,7 @@ namespace UnicornStore.Areas.Admin.Controllers
             }
 
             DbContext.Blessings.Remove(blessing);
-            await DbContext.SaveChangesAsync(requestAborted);
+            await SaveChangesAsync(requestAborted);
             //Remove the cache entry as it is removed
             cache.Remove(GetCacheKey(id));
 

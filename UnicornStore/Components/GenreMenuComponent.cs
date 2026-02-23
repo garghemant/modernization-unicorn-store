@@ -2,7 +2,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 using UnicornStore.Models;
 
 namespace UnicornStore.Components
@@ -17,15 +16,15 @@ namespace UnicornStore.Components
 
         private UnicornStoreContext DbContext { get; }
 
-        public async Task<IViewComponentResult> InvokeAsync()
+        public Task<IViewComponentResult> InvokeAsync()
         {
             // TODO use nested sum https://github.com/aspnet/EntityFramework/issues/3792
             //.OrderByDescending(
             //    g => g.Blessings.Sum(a => a.OrderDetails.Sum(od => od.Quantity)))
-            
-            var genres = await DbContext.Genres.Select(g => g.Name).Take(9).ToListAsync();
 
-            return View(genres);
+            var genres = DbContext.Genres.Select(g => g.Name).Take(9).ToList();
+
+            return Task.FromResult<IViewComponentResult>(View(genres));
         }
     }
 }

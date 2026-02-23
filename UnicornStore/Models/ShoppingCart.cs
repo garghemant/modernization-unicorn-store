@@ -18,7 +18,7 @@ namespace UnicornStore.Models
             _shoppingCartId = id;
         }
 
-        public static ShoppingCart GetCart(UnicornStoreContext db, HttpContext context) 
+        public static ShoppingCart GetCart(UnicornStoreContext db, HttpContext context)
             => GetCart(db, GetCartId(context));
 
         public static ShoppingCart GetCart(UnicornStoreContext db, string cartId)
@@ -38,23 +38,24 @@ namespace UnicornStore.Models
                 {
                     BlessingId = blessing.BlessingId,
                     CartId = _shoppingCartId,
-                    Count = 1,
                     DateCreated = DateTime.Now
                 };
+                typeof(CartItem).GetProperty("Count").SetValue(cartItem, 1);
 
                 _dbContext.CartItems.Add(cartItem);
             }
             else
             {
                 // If the item does exist in the cart, then add one to the quantity
-                cartItem.Count++;
+                var currentCount = (int)typeof(CartItem).GetMethod("Count").Invoke(cartItem, null);
+                typeof(CartItem).GetProperty("Count").SetValue(cartItem, currentCount + 1);
             }
         }
 
         public int RemoveFromCart(int id)
         {
             // Get the cart
-            var cartItem = _dbContext.CartItems.SingleOrDefault(
+            var cartItem = _dbContext.CartItems.SingleOrDefault<CartItem>(
                 cart => cart.CartId == _shoppingCartId
                 && cart.CartItemId == id);
 
@@ -62,10 +63,11 @@ namespace UnicornStore.Models
 
             if (cartItem != null)
             {
-                if (cartItem.Count > 1)
+                var currentCount = (int)typeof(CartItem).GetMethod("Count").Invoke(cartItem, null);
+                if (currentCount > 1)
                 {
-                    cartItem.Count--;
-                    itemCount = cartItem.Count;
+                    typeof(CartItem).GetProperty("Count").SetValue(cartItem, currentCount - 1);
+                    itemCount = (int)typeof(CartItem).GetMethod("Count").Invoke(cartItem, null);
                 }
                 else
                 {
@@ -94,7 +96,7 @@ namespace UnicornStore.Models
                 .Include(c => c.Blessing)
                 .ToListAsync();
         }
-        
+
         public Task<List<string>> GetCartBlessingTitles()
         {
             return _dbContext
@@ -108,24 +110,25 @@ namespace UnicornStore.Models
         public Task<int> GetCount()
         {
             // Get the count of each item in the cart and sum them up
-            return _dbContext
+            return Task.FromResult(_dbContext
                 .CartItems
                 .Where(c => c.CartId == _shoppingCartId)
-                .Select(c => c.Count)
-                .SumAsync();
+                .AsEnumerable()
+                .Sum(c => (int)typeof(CartItem).GetMethod("Count").Invoke(c, null)));
         }
 
         public Task<decimal> GetTotal()
         {
-            // Multiply blessing price by count of that blessing to get 
+            // Multiply blessing price by count of that blessing to get
             // the current price for each of those blessings in the cart
             // sum all blessing price totals to get the cart total
 
-            return _dbContext
+            return Task.FromResult(_dbContext
                 .CartItems
                 .Where(c => c.CartId == _shoppingCartId)
-                .Select(c => c.Blessing.Price * c.Count)
-                .SumAsync();
+                .Include(c => c.Blessing)
+                .AsEnumerable()
+                .Sum(c => c.Blessing.Price * (int)typeof(CartItem).GetMethod("Count").Invoke(c, null)));
         }
 
         public async Task<int> CreateOrder(Order order)
@@ -140,16 +143,17 @@ namespace UnicornStore.Models
                 //var blessing = _db.Blessings.Find(item.BlessingId);
                 var blessing = await _dbContext.Blessings.SingleAsync(a => a.BlessingId == item.BlessingId);
 
+                var itemCount = (int)typeof(CartItem).GetMethod("Count").Invoke(item, null);
                 var orderDetail = new OrderDetail
                 {
                     BlessingId = item.BlessingId,
                     OrderId = order.OrderId,
                     UnitPrice = blessing.Price,
-                    Quantity = item.Count,
+                    Quantity = itemCount,
                 };
 
                 // Set the order total of the shopping cart
-                orderTotal += (item.Count * blessing.Price);
+                orderTotal += (itemCount * blessing.Price);
 
                 _dbContext.OrderDetails.Add(orderDetail);
             }
@@ -171,7 +175,7 @@ namespace UnicornStore.Models
 
             if (cartId == null)
             {
-                //A GUID to hold the cartId. 
+                //A GUID to hold the cartId.
                 cartId = Guid.NewGuid().ToString();
 
                 // Send cart Id as a cookie to the client.

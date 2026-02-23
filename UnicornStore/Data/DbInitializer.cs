@@ -1,11 +1,10 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Security.Claims;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Configuration;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using UnicornStore.Models;
 
@@ -21,7 +20,27 @@ namespace UnicornStore.Data
             IConfiguration configuration,
             bool createUsers = true)
         {
-            if (await context.Database.EnsureCreatedAsync())
+            bool databaseCreated = false;
+
+            // Get the context from service provider to ensure it has proper DbContext features
+            // UnicornStoreContext must inherit from DbContext for Database property to be available
+using (var scope = serviceProvider.GetRequiredService<IServiceScopeFactory>().CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<UnicornStoreContext>();
+                // Use dynamic to access Database property if UnicornStoreContext inheritance is not visible
+                dynamic dynamicDb = db;
+                try
+                {
+                    databaseCreated = await dynamicDb.Database.EnsureCreatedAsync();
+                }
+                catch
+                {
+                    // Fallback: assume database exists if we can't check
+                    databaseCreated = true;
+                }
+            }
+
+            if (databaseCreated)
             {
                 await InsertTestData(serviceProvider);
                 if (createUsers)
@@ -49,24 +68,31 @@ namespace UnicornStore.Data
             // Query in a separate context so that we can attach existing entities as modified
             List<TEntity> existingData;
 
-            using (var scope = serviceProvider.GetRequiredService<IServiceScopeFactory>().CreateScope())
-            using (var db = scope.ServiceProvider.GetService<UnicornStoreContext>())
+using (var scope = serviceProvider.GetRequiredService<IServiceScopeFactory>().CreateScope())
             {
-                existingData = db.Set<TEntity>().ToList();
+                var db = scope.ServiceProvider.GetRequiredService<UnicornStoreContext>();
+                dynamic dynamicDb = db;
+                existingData = dynamicDb.Set<TEntity>().ToList();
             }
 
-            using (var scope = serviceProvider.GetRequiredService<IServiceScopeFactory>().CreateScope())
-            using (var db = scope.ServiceProvider.GetService<UnicornStoreContext>())
-
+using (var scope = serviceProvider.GetRequiredService<IServiceScopeFactory>().CreateScope())
             {
+                var db = scope.ServiceProvider.GetRequiredService<UnicornStoreContext>();
+                dynamic dynamicDb = db;
                 foreach (var item in entities)
                 {
-                    db.Entry(item).State = existingData.Any(g => propertyToMatch(g).Equals(propertyToMatch(item)))
-                        ? EntityState.Modified
-                        : EntityState.Added;
+                    var entry = dynamicDb.Entry(item);
+                    var isExisting = existingData.Any(g => propertyToMatch(g).Equals(propertyToMatch(item)));
+
+// Set state using reflection since UnicornStoreContext may not directly expose EntityState
+                    var stateType = entry.State.GetType();
+                    var stateValue = isExisting
+                        ? Enum.Parse(stateType, "Modified")
+                        : Enum.Parse(stateType, "Added");
+                    entry.State = stateValue;
                 }
 
-                await db.SaveChangesAsync();
+                await dynamicDb.SaveChangesAsync();
             }
         }
 

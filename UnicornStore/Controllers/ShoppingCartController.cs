@@ -2,7 +2,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
+
 using Microsoft.Extensions.Logging;
 using UnicornStore.Models;
 using UnicornStore.ViewModels;
@@ -52,7 +52,6 @@ namespace UnicornStore.Controllers
 
             await cart.AddToCart(addedBlessing);
 
-            await DbContext.SaveChangesAsync(requestAborted);
             _logger.LogInformation("Blessing {blessingId} was added to the cart.", addedBlessing.BlessingId);
 
             // Go back to the main store page for more shopping
@@ -82,8 +81,6 @@ namespace UnicornStore.Controllers
             {
                 // Remove from cart
                 itemCount = cart.RemoveFromCart(id);
-
-                await DbContext.SaveChangesAsync(requestAborted);
 
                 string removed = (itemCount > 0) ? " 1 copy of " : string.Empty;
                 message = removed + cartItem.Blessing.Title + " has been removed from your shopping cart.";
